@@ -21,7 +21,9 @@ func TestBookStageAccess(t *testing.T) {
 			t.Fatal("catalog visibility mismatch")
 		}
 		stage := httptest.NewRecorder()
-		a.bookStage(stage, req)
+		req.SetPathValue("id", "last-bus")
+		req.URL.RawQuery += "&page=1"
+		a.bookPage(stage, req)
 		if (allowed && stage.Code != 200) || (!allowed && stage.Code != 403) {
 			t.Fatal("incorrect access decision")
 		}

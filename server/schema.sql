@@ -272,3 +272,8 @@ CREATE TABLE IF NOT EXISTS point_grants (
  amount integer NOT NULL CHECK(amount>0), granted_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(campaign,account_id)
 );
+
+CREATE TABLE IF NOT EXISTS stage_books (
+ id text PRIMARY KEY, title text NOT NULL, pages text[] NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now()
+);

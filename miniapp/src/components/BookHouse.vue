@@ -1,10 +1,56 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { request, ApiError } from '../lib/api'
+import { request, ApiError, currentToken } from '../lib/api'
 const props=defineProps<{accountId:string}>()
 const reading=ref(false), night=ref(false), size=ref(18), progress=ref(0)
 const page=ref<HTMLElement|null>(null)
-const key='books:last-bus:'+props.accountId
+type Book={id:string;title:string;pages:number}
+const current=ref<Book|null>(null), body=ref(''), number=ref(1), picker=ref<HTMLInputElement|null>(null)
+let key='',disposed=false
+async function loadPage(book:Book,n:number){
+  const data=await request<{body:string}>('/books/stage/'+book.id+'?page='+n)
+  if(disposed)return
+  body.value=data.body
+  number.value=n
+  current.value=book
+}
+async function turn(n:number){
+  if(loading.value||!current.value)return
+  loading.value=true
+  error.value=''
+  try{
+    await loadPage(current.value,n)
+    progress.value=0
+    await restore()
+    save()
+  }catch(e){report(e)}finally{loading.value=false}
+}
+function report(e:unknown){
+  if(disposed)return
+  if(e instanceof ApiError&&e.status===401)emit('auth-expired')
+  else error.value=(e as Error).message
+}
+async function upload(){
+  const f=picker.value?.files?.[0]
+  if(!f||loading.value)return
+  picker.value!.value=''
+  const token=currentToken()
+  loading.value=true
+  error.value=''
+  try{
+    const bytes=new Uint8Array(await f.arrayBuffer())
+    let text:string
+    if(bytes[0]===255&&bytes[1]===254)text=new TextDecoder('utf-16le').decode(bytes)
+    else if(bytes[0]===254&&bytes[1]===255)text=new TextDecoder('utf-16be').decode(bytes)
+    else try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{text=new TextDecoder('gb18030').decode(bytes)}
+    if(disposed||token!==currentToken())return
+    const res=await fetch('/api/admin/books?title='+encodeURIComponent(f.name.replace(/\.txt$/i,'')),{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'text/plain;charset=utf-8'},body:text})
+    if(disposed||token!==currentToken())return
+    if(!res.ok)throw new ApiError((await res.json().catch(()=>({}))).error||'导入失败，请重试',res.status)
+    const b:Book=await res.json()
+    if(stage.value)stage.value.books=[b,...stage.value.books.filter(x=>x.id!==b.id)]
+  }catch(e){report(e)}finally{loading.value=false}
+}
 let overflow=''
 function track(){
   const v=page.value
@@ -12,20 +58,29 @@ function track(){
   progress.value=v.scrollHeight<=v.clientHeight?1:v.scrollTop/(v.scrollHeight-v.clientHeight)
 }
 function save(){
-  try{localStorage.setItem(key,JSON.stringify({size:size.value,night:night.value,progress:progress.value}))}catch{}
+  try{localStorage.setItem(key,JSON.stringify({page:number.value,size:size.value,night:night.value,progress:progress.value}))}catch{}
 }
 async function restore(){
   await nextTick()
   const v=page.value
   if(v)v.scrollTop=progress.value*(v.scrollHeight-v.clientHeight)
 }
-async function read(){
+async function read(book:Book){
+  if(loading.value)return
+  key='books:'+book.id+':'+props.accountId
+  let n=1
+  progress.value=0
+  error.value=''
   try{
     const saved=JSON.parse(localStorage.getItem(key)||'{}')
+    n=Math.min(book.pages,Math.max(1,Number(saved.page)||1))
     size.value=Math.min(28,Math.max(14,Number(saved.size)||18))
     night.value=!!saved.night
     progress.value=Number(saved.progress)||0
   }catch{}
+  loading.value=true
+  try{await loadPage(book,n)}catch(e){report(e);return}finally{loading.value=false}
+  if(disposed)return
   overflow=document.body.style.overflow
   document.body.style.overflow='hidden'
   reading.value=true
@@ -40,10 +95,10 @@ function close(){
   document.body.style.overflow=overflow
   reading.value=false
 }
-onBeforeUnmount(close)
+onBeforeUnmount(()=>{disposed=true;close()})
 const emit = defineEmits<{(e:'auth-expired'):void}>()
 const sections = ref<string[]>([])
-const stage = ref<{title:string;book:string;body:string}|null>(null)
+const stage = ref<{title:string;books:Book[];can_import:boolean}|null>(null)
 const loading = ref(false)
 const error = ref('')
 async function open(stageView=false) {
@@ -51,7 +106,7 @@ async function open(stageView=false) {
   loading.value=true
   error.value=''
   try {
-    if (stageView) stage.value=await request<{title:string;book:string;body:string}>('/books/stage')
+    if (stageView) stage.value=await request<{title:string;books:Book[];can_import:boolean}>('/books/stage')
     else sections.value=(await request<{sections:string[]}>('/books')).sections
   } catch(e) {
     if (e instanceof ApiError && e.status===401) emit('auth-expired')
@@ -69,20 +124,33 @@ onMounted(()=>open())
     <view v-if="stage">
       <button class="back" @click="stage=null">← 返回分类</button>
       <text class="heading">{{stage.title}}</text>
-      <button class="paper entrance book" @click="read">
-        <text class="label">原创短篇 · 排版试读</text>
-        <text class="name">{{stage.book}}</text>
+      <view v-if="stage.can_import" class="import">
+        <component :is="'input'" type="file" accept=".txt,text/plain" hidden ref="picker" @change="upload"/>
+        <button :disabled="loading" @click="picker?.click()">＋ 导入 TXT</button>
+        <text>选中即上架，分区成员可阅读</text>
+      </view>
+      <text v-if="loading">正在加载…</text>
+      <text v-if="error&&!reading" role="alert">{{error}}</text>
+      <button v-for="book in stage.books" :key="book.id" class="paper entrance book" :disabled="loading" @click="read(book)">
+        <text class="label">{{book.id==='last-bus'?'原创短篇 · 排版试读':'TXT · '+book.pages+' 页'}}</text>
+        <text class="name">{{book.title}}</text>
         <text>打开阅读 ↗</text>
       </button>
-      <view v-if="reading" class="reader" :class="{night}" role="dialog" aria-modal="true" :aria-label="stage.book" @keydown.esc="close">
-        <view class="bar"><button @click="close">‹ 书架</button><text>试读 · {{stage.book}}</text><text>{{Math.round(progress*100)}}%</text></view>
+      <view v-if="reading&&current" class="reader" :class="{night}" role="dialog" aria-modal="true" :aria-label="current.title" @keydown.esc="close">
+        <view class="bar"><button @click="close">‹ 书架</button><text>{{current.title}}</text><text>{{Math.round((number-1+progress)*100/current.pages)}}%</text></view>
         <component :is="'div'" ref="page" class="pages" @scroll="track" tabindex="0">
           <view class="prose" :style="{fontSize:size+'px'}">
-            <text class="chapter">{{stage.book}}</text>
-            <text v-for="(line,i) in stage.body.split(/\r?\n/).filter(l=>l.trim())" :key="i" class="para" selectable>{{line}}</text>
-            <text class="end">✦　完　✦</text>
+            <text v-if="number===1" class="chapter">{{current.title}}</text>
+            <text v-for="(line,i) in body.split(/\r?\n/).filter(l=>l.trim())" :key="i"  :class="/^(第[零〇一二三四五六七八九十百千万两0-9]+[章节回卷部]|序章|尾声|番外|chapter\s+\d+)/i.test(line)&&line.length<65?'chapter':'para'" selectable>{{line}}</text>
+            <text v-if="number===current.pages" class="end">✦　完　✦</text>
           </view>
         </component>
+        <text v-if="error" role="alert">{{error}}</text>
+        <view class="bar" v-if="current.pages>1">
+          <button :disabled="loading||number===1" @click="turn(number-1)">上一页</button>
+          <text>{{number}} / {{current.pages}}</text>
+          <button :disabled="loading||number===current.pages" @click="turn(number+1)">下一页</button>
+        </view>
         <view class="bar tools">
           <button @click="night=!night">{{night?'日间':'夜间'}}</button>
           <button :disabled="size<=14" @click="size-=2;restore()" aria-label="减小字号">A−</button>
@@ -123,6 +191,11 @@ onMounted(()=>open())
 .entrance{width:100%;max-width:360px;border-left:6px solid #b0bd94}
 .entrance:hover{background:#f1f4e7}
 @media(max-width:600px){.cover{padding:24px 16px}.shelf{zoom:.58}.paper{padding:18px}}
+.import{display:flex;align-items:center;gap:12px;margin-bottom:18px;font-size:11px;flex-wrap:wrap}
+.import button{background:#e7eed8;color:#5d7448;margin:0;padding:12px 16px;border-radius:10px}
+.book{margin-bottom:12px;overflow-wrap:anywhere;white-space:normal}
+.bar>text:first-of-type{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar>*{flex-shrink:0}.bar>text:first-of-type{flex-shrink:1}
 .reader{position:fixed;inset:0;z-index:2200;display:flex;flex-direction:column;background:#fcf9ef;color:#37372f;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);box-sizing:border-box}
 .reader.night{background:#202521;color:#d5d5c7}
 .bar{display:flex;align-items:center;justify-content:space-between;padding:5px clamp(10px,4vw,42px);border-bottom:1px solid #92907838;font-size:12px}
