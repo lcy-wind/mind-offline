@@ -263,6 +263,8 @@ func (a *app) routes() http.Handler {
 	m.HandleFunc("POST /api/gomoku/action", a.customer(a.gomokuAction))
 	m.HandleFunc("POST /api/gomoku/chat", a.customer(a.gomokuChat))
 	m.HandleFunc("GET /api/admin/gomoku", a.admin(a.gomokuHistory))
+	m.HandleFunc("GET /api/books", a.customer(a.bookCatalog))
+	m.HandleFunc("GET /api/books/stage", a.customer(a.bookStage))
 	m.HandleFunc("GET /api/beads", a.customer(a.beadList))
 	m.HandleFunc("GET /api/beads/{id}", a.customer(a.beadGet))
 	m.HandleFunc("POST /api/beads", a.customer(a.beadSave))

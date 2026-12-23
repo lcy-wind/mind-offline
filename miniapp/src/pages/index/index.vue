@@ -9,6 +9,7 @@ const workOpened = ref(false);
 import SlimLab from "../../components/SlimLab.vue";
 const slimOpened = ref(false);
 // #ifdef H5
+import BookHouse from "../../components/BookHouse.vue";
 import LobbyHall from "../../components/LobbyHall.vue";
 import PersonalCenter from "../../components/PersonalCenter.vue";
 import {defineAsyncComponent} from "vue";
@@ -657,6 +658,9 @@ async function saveReceipt() {
       <view class="sidebar">
         <view class="nav-heading"><text class="side-title">今日营业，精神随缘。</text><button class="sidebar-toggle" @click="sidebarCollapsed=!sidebarCollapsed" :aria-label="sidebarCollapsed?'展开侧栏':'收起侧栏'">{{sidebarCollapsed?'☰':'‹'}}</button></view>
         <button class="nav-item lobby-entry" :class="{active:tab==='lobby'}" title="摸鱼大厅" @click="tab='lobby'"><text>🐟</text><text class="group-name">摸鱼大厅</text><text v-if="lobbyUnread" class="lobby-badge">{{lobbyUnread>99?'99+':lobbyUnread}}</text></button>
+        <!-- #ifdef H5 -->
+        <button class="nav-item lobby-entry" :class="{active:tab==='books'}" title="书中自有黄金屋" aria-label="书中自有黄金屋" @click="tab='books'"><text>📚</text><text class="group-name">书中自有黄金屋</text></button>
+        <!-- #endif -->
         <view class="nav-groups">
           <view v-for="group in navGroups" :key="group.id" class="nav-group">
             <button class="group-toggle" :class="{selected:expandedGroup===group.id&&!sidebarCollapsed}" :aria-expanded="expandedGroup===group.id&&!sidebarCollapsed" :title="group.name" @click="expandedGroup=sidebarCollapsed||expandedGroup!==group.id?group.id:'';sidebarCollapsed=false">
@@ -881,6 +885,7 @@ async function saveReceipt() {
         />
         <HealingChat v-if="me.id && healingOpened" v-show="tab === 'healing'" :foreground="tab === 'healing'" ref="healingChat" :key="me.id" @auth-expired="forgetSession" />
         <!-- #ifdef H5 -->
+        <BookHouse v-if="me.id && tab==='books'" :key="me.id" @auth-expired="forgetSession"/>
         <GomokuRoom v-if="me.id && gomokuOpened" v-show="tab==='gomoku'" :key="me.id" :me="me" :foreground="tab==='gomoku'" @auth-expired="forgetSession" @balance="me.balance=$event"/>
         <BeadStudio v-if="me.id && beadsOpened" v-show="tab==='beads'" :key="me.id" :account-id="me.id" :foreground="tab==='beads'" @shared="openSharedBeads" @auth-expired="forgetSession" />
         <PersonalCenter v-if="me.id && tab==='profile'" :key="me.id" :me="me" @updated="me=$event" @auth-expired="forgetSession" />
