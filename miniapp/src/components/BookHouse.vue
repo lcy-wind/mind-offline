@@ -103,6 +103,11 @@ const stage = ref<{title:string;books:Book[];can_import:boolean}|null>(null)
 const loading = ref(false)
 const error = ref('')
 const search=ref('')
+const searchField=ref<HTMLInputElement|null>(null)
+function clearSearch(){
+  search.value=''
+  searchField.value?.focus()
+}
 const visibleBooks=computed(()=>{
   const q=search.value.trim().toLowerCase()
   return stage.value?.books.filter(book=>book.title.toLowerCase().includes(q))||[]
@@ -158,12 +163,14 @@ onMounted(()=>open())
         <button :disabled="loading" @click="picker?.click()">＋ 导入 TXT</button>
         <text>选中即上架，分区成员可阅读</text>
       </view>
-      <view class="search">
-        <component :is="'input'" type="search" :value="search" @input="search=$event.target.value" placeholder="搜书名或关键词" aria-label="搜索书名"/>
-        <button v-if="search" @click="search=''">清空</button>
-        <text>{{visibleBooks.length}} 本</text>
+      <view class="search" role="search">
+        <view class="glass" aria-hidden="true"/>
+        <component :is="'input'" ref="searchField" class="book-query" type="search" enterkeyhint="search" autocomplete="off"
+          :value="search" @input="search=$event.target.value" @keydown.esc="clearSearch" placeholder="搜索书架中的书名" aria-label="搜索书名"/>
+        <button v-if="search" class="reset-search" aria-label="清空搜索" @click="clearSearch"><text>×</text></button>
+        <text class="book-count" aria-live="polite">{{search.trim()?'找到 ':'共 '}}{{visibleBooks.length}} 本</text>
       </view>
-      <text v-if="!visibleBooks.length" class="empty">没找到这本书，换个关键词试试。</text>
+      <view v-if="!visibleBooks.length" class="empty">没找到这本书，换个关键词试试。</view>
       <text v-if="loading">正在加载…</text>
       <text v-if="error&&!reading" role="alert">{{error}}</text>
       <view v-for="book in visibleBooks" :key="book.id" class="book-row">
@@ -256,13 +263,26 @@ onMounted(()=>open())
 .para{display:block;text-indent:2em;margin-bottom:.85em;user-select:text}
 .end{margin-top:2em;opacity:.6}
 .search,.book-row,.choices{display:flex;gap:12px;align-items:center}
-.search{margin:16px 0;max-width:480px}
-.search input{flex:1;min-width:0;padding:12px;border:1px solid #dce3cf;background:#fffdf6;border-radius:10px;font:inherit;color:inherit}
-.search button,.books .remove,.choices>*{padding:10px 14px;border:0;border-radius:10px;cursor:pointer;margin:0;background:#e9eedf;color:#627653;font:inherit}
+.search{
+  width:100%;max-width:460px;height:52px;box-sizing:border-box;
+  margin:16px 0 20px;padding:0 12px 0 18px;gap:0;
+  background:#fffef9;border:1px solid #d9dfcd;border-radius:16px;
+  box-shadow:0 3px 10px #494f3210;transition:border-color .15s,box-shadow .15s
+}
+.search:focus-within{border-color:#8da36e;box-shadow:0 0 0 3px #a1b98230}
+.glass{position:relative;width:12px;height:12px;border:1.8px solid currentColor;border-radius:50%;color:#869972;flex:none;margin:-3px 14px 0 0}
+.glass::after{content:"";position:absolute;right:-6px;bottom:-3px;width:8px;height:2px;border-radius:2px;background:currentColor;transform:rotate(45deg)}
+.book-query{flex:1;width:0;min-width:0;height:44px;padding:0 3px;outline:none;border:0;background:transparent;color:#394630;line-height:1.5;font-family:inherit;font-size:16px;caret-color:#68804e;appearance:none}
+.book-query::placeholder{color:#919882;font-size:14px}
+.book-query::-webkit-search-cancel-button{display:none}
+.books .reset-search{flex:none;display:flex;align-items:center;justify-content:center;margin:0;padding:0;width:40px;height:44px;background:transparent}
+.reset-search>text{border-radius:50%;width:21px;height:21px;line-height:20px;text-align:center;font-size:17px;color:#627156;background:#edf0e6}
+.book-count{flex:none;padding:4px 10px;border-radius:20px;background:#edf2e4;color:#60744d;font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.books .remove,.choices>*{padding:10px 14px;border:0;border-radius:10px;cursor:pointer;margin:0;background:#e9eedf;color:#627653;font:inherit}
 .books .remove,.choices .destroy{color:#974b39;background:#f7e6df}
 .book-row{max-width:460px;margin-bottom:12px}
 .book-row .book{flex:1;min-width:0;margin:0}
-.empty{display:block;padding:24px 0}
+.empty{padding:28px 12px;max-width:460px;box-sizing:border-box;text-align:center;border:1px dashed #cfd8c1;border-radius:16px;color:#778567}
 .delete-dialog{width:min(360px,90vw);box-sizing:border-box;padding:24px;border-radius:18px;border:0;color:#59654f;background:#fffdf6}
 .delete-dialog::backdrop{background:#20271d80}
 .book-title{display:block;overflow-wrap:anywhere;padding:12px;background:#eeefdf;margin:12px 0;border-radius:8px}
