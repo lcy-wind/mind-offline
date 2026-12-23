@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -15,6 +16,15 @@ func TestBookStageAccess(t *testing.T) {
 		allowed := id == first || id == second || id == a.adminAccountID
 		req := httptest.NewRequest("GET", "/api/books/stage?account_id="+first, nil)
 		req = req.WithContext(context.WithValue(req.Context(), guestKey, id))
+		if !allowed {
+			for _, handler := range []func(http.ResponseWriter, *http.Request){a.importBook, a.deleteBook} {
+				rec := httptest.NewRecorder()
+				handler(rec, req)
+				if rec.Code != 403 {
+					t.Fatal("unauthorized stage write")
+				}
+			}
+		}
 		catalog := httptest.NewRecorder()
 		a.bookCatalog(catalog, req)
 		if catalog.Code != 200 || strings.Contains(catalog.Body.String(), stageName) != allowed {

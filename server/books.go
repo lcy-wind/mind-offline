@@ -68,7 +68,7 @@ func (a *app) bookStage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	books = append(books, bookInfo{"last-bus", "末班车开往昨天", 1})
-	jsonOut(w, 200, map[string]any{"title": stageName, "books": books, "can_import": r.Context().Value(guestKey) == a.adminAccountID})
+	jsonOut(w, 200, map[string]any{"title": stageName, "books": books, "can_import": true})
 }
 
 type bookInfo struct {
@@ -110,6 +110,10 @@ func splitBook(s string) []string {
 	return pages
 }
 func (a *app) importBook(w http.ResponseWriter, r *http.Request) {
+	if !a.canVisitStage(r) {
+		fail(w, 403, "没有该分区的书籍管理权限")
+		return
+	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
 	if err != nil {
 		fail(w, 413, "文件读取失败，单本最多 16 MiB")
@@ -160,6 +164,10 @@ func (a *app) bookPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) deleteBook(w http.ResponseWriter, r *http.Request) {
+	if !a.canVisitStage(r) {
+		fail(w, 403, "没有该分区的书籍管理权限")
+		return
+	}
 	result, err := a.db.Exec(r.Context(), "DELETE FROM stage_books WHERE id=$1", r.PathValue("id"))
 	if err != nil {
 		a.internal(w, err)
