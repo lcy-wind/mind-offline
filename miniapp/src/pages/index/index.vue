@@ -885,7 +885,7 @@ async function saveReceipt() {
         />
         <HealingChat v-if="me.id && healingOpened" v-show="tab === 'healing'" :foreground="tab === 'healing'" ref="healingChat" :key="me.id" @auth-expired="forgetSession" />
         <!-- #ifdef H5 -->
-        <BookHouse v-if="me.id && tab==='books'" :key="me.id" @auth-expired="forgetSession"/>
+        <BookHouse :account-id="me.id" v-if="me.id && tab==='books'" :key="me.id" @auth-expired="forgetSession"/>
         <GomokuRoom v-if="me.id && gomokuOpened" v-show="tab==='gomoku'" :key="me.id" :me="me" :foreground="tab==='gomoku'" @auth-expired="forgetSession" @balance="me.balance=$event"/>
         <BeadStudio v-if="me.id && beadsOpened" v-show="tab==='beads'" :key="me.id" :account-id="me.id" :foreground="tab==='beads'" @shared="openSharedBeads" @auth-expired="forgetSession" />
         <PersonalCenter v-if="me.id && tab==='profile'" :key="me.id" :me="me" @updated="me=$event" @auth-expired="forgetSession" />

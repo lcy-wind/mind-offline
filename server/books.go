@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"net/http"
 	"os"
 	"strings"
@@ -22,6 +23,9 @@ func (a *app) canVisitStage(r *http.Request) bool {
 	return false
 }
 
+//go:embed book_sample.txt
+var sampleText string
+
 const stageName = "男神表演区"
 
 func (a *app) bookCatalog(w http.ResponseWriter, r *http.Request) {
@@ -39,5 +43,5 @@ func (a *app) bookStage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "这个分区暂未对你开放")
 		return
 	}
-	jsonOut(w, 200, map[string]string{"title": stageName, "message": "帷幕已拉开，第一场表演还在候场。"})
+	jsonOut(w, 200, map[string]string{"title": stageName, "book": "末班车开往昨天", "body": sampleText})
 }
