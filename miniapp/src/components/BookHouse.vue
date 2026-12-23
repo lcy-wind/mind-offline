@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { request, ApiError, currentToken } from '../lib/api'
 const props=defineProps<{accountId:string}>()
 const reading=ref(false), night=ref(false), size=ref(18), progress=ref(0)
@@ -48,6 +48,7 @@ async function upload(){
     if(disposed||token!==currentToken())return
     if(!res.ok)throw new ApiError((await res.json().catch(()=>({}))).error||'导入失败，请重试',res.status)
     const b:Book=await res.json()
+    search.value=''
     if(stage.value)stage.value.books=[b,...stage.value.books.filter(x=>x.id!==b.id)]
   }catch(e){report(e)}finally{loading.value=false}
 }
@@ -101,6 +102,34 @@ const sections = ref<string[]>([])
 const stage = ref<{title:string;books:Book[];can_import:boolean}|null>(null)
 const loading = ref(false)
 const error = ref('')
+const search=ref('')
+const visibleBooks=computed(()=>{
+  const q=search.value.trim().toLowerCase()
+  return stage.value?.books.filter(book=>book.title.toLowerCase().includes(q))||[]
+})
+const deleting=ref<Book|null>(null)
+const dialog=ref<HTMLDialogElement|null>(null)
+function askDelete(book:Book){
+  deleting.value=book
+  error.value=''
+  dialog.value?.showModal()
+}
+async function removeBook(){
+  const book=deleting.value
+  if(!book||loading.value||!stage.value?.can_import)return
+  loading.value=true
+  error.value=''
+  try{
+    await request('/admin/books/'+encodeURIComponent(book.id)+'/delete','POST',{})
+  }catch(e){
+    if(!(e instanceof ApiError&&e.status===404)){report(e);return}
+  }finally{loading.value=false}
+  if(disposed)return
+  stage.value.books=stage.value.books.filter(b=>b.id!==book.id)
+  if(current.value?.id===book.id){current.value=null;body.value=''}
+  try{localStorage.removeItem('books:'+book.id+':'+props.accountId)}catch{}
+  dialog.value?.close()
+}
 async function open(stageView=false) {
   if (loading.value) return
   loading.value=true
@@ -122,20 +151,39 @@ onMounted(()=>open())
       <view class="shelf" aria-hidden="true"><view/><view/><view/><view/></view>
     </view>
     <view v-if="stage">
-      <button class="back" @click="stage=null">← 返回分类</button>
+      <button class="back" @click="stage=null;search=''" :disabled="loading">← 返回分类</button>
       <text class="heading">{{stage.title}}</text>
       <view v-if="stage.can_import" class="import">
         <component :is="'input'" type="file" accept=".txt,text/plain" hidden ref="picker" @change="upload"/>
         <button :disabled="loading" @click="picker?.click()">＋ 导入 TXT</button>
         <text>选中即上架，分区成员可阅读</text>
       </view>
+      <view class="search">
+        <component :is="'input'" type="search" :value="search" @input="search=$event.target.value" placeholder="搜书名或关键词" aria-label="搜索书名"/>
+        <button v-if="search" @click="search=''">清空</button>
+        <text>{{visibleBooks.length}} 本</text>
+      </view>
+      <text v-if="!visibleBooks.length" class="empty">没找到这本书，换个关键词试试。</text>
       <text v-if="loading">正在加载…</text>
       <text v-if="error&&!reading" role="alert">{{error}}</text>
-      <button v-for="book in stage.books" :key="book.id" class="paper entrance book" :disabled="loading" @click="read(book)">
+      <view v-for="book in visibleBooks" :key="book.id" class="book-row">
+      <button class="paper entrance book" :disabled="loading" @click="read(book)">
         <text class="label">{{book.id==='last-bus'?'原创短篇 · 排版试读':'TXT · '+book.pages+' 页'}}</text>
         <text class="name">{{book.title}}</text>
         <text>打开阅读 ↗</text>
       </button>
+      <button v-if="stage.can_import&&book.id!=='last-bus'" class="remove" :aria-label="'删除 '+book.title" :disabled="loading" @click="askDelete(book)">删除</button>
+      </view>
+      <component v-if="stage.can_import" :is="'dialog'" ref="dialog" class="delete-dialog" aria-labelledby="delete-title" @cancel="loading&&$event.preventDefault()" @close="deleting=null">
+        <text id="delete-title" class="name">删除这本书？</text>
+        <text class="book-title">{{deleting?.title}}</text>
+        <text>将从所有分区成员的书架移除，删除后无法撤销。</text>
+        <text v-if="error" role="alert">{{error}}</text>
+        <view class="choices">
+          <component :is="'button'" class="keep" :disabled="loading" @click="dialog?.close()">取消</component>
+          <component :is="'button'" class="destroy" :disabled="loading" @click="removeBook">{{loading?'删除中…':'确认删除'}}</component>
+        </view>
+      </component>
       <view v-if="reading&&current" class="reader" :class="{night}" role="dialog" aria-modal="true" :aria-label="current.title" @keydown.esc="close">
         <view class="bar"><button @click="close">‹ 书架</button><text>{{current.title}}</text><text>{{Math.round((number-1+progress)*100/current.pages)}}%</text></view>
         <component :is="'div'" ref="page" class="pages" @scroll="track" tabindex="0">
@@ -207,4 +255,16 @@ onMounted(()=>open())
 .chapter{font-size:1.35em;font-weight:650}
 .para{display:block;text-indent:2em;margin-bottom:.85em;user-select:text}
 .end{margin-top:2em;opacity:.6}
+.search,.book-row,.choices{display:flex;gap:12px;align-items:center}
+.search{margin:16px 0;max-width:480px}
+.search input{flex:1;min-width:0;padding:12px;border:1px solid #dce3cf;background:#fffdf6;border-radius:10px;font:inherit;color:inherit}
+.search button,.books .remove,.choices>*{padding:10px 14px;border:0;border-radius:10px;cursor:pointer;margin:0;background:#e9eedf;color:#627653;font:inherit}
+.books .remove,.choices .destroy{color:#974b39;background:#f7e6df}
+.book-row{max-width:460px;margin-bottom:12px}
+.book-row .book{flex:1;min-width:0;margin:0}
+.empty{display:block;padding:24px 0}
+.delete-dialog{width:min(360px,90vw);box-sizing:border-box;padding:24px;border-radius:18px;border:0;color:#59654f;background:#fffdf6}
+.delete-dialog::backdrop{background:#20271d80}
+.book-title{display:block;overflow-wrap:anywhere;padding:12px;background:#eeefdf;margin:12px 0;border-radius:8px}
+.choices{justify-content:flex-end;margin-top:18px}
 </style>

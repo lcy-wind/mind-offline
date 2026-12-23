@@ -158,3 +158,16 @@ func (a *app) bookPage(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonOut(w, 200, map[string]string{"body": body})
 }
+
+func (a *app) deleteBook(w http.ResponseWriter, r *http.Request) {
+	result, err := a.db.Exec(r.Context(), "DELETE FROM stage_books WHERE id=$1", r.PathValue("id"))
+	if err != nil {
+		a.internal(w, err)
+		return
+	}
+	if result.RowsAffected() == 0 {
+		fail(w, 404, "书籍不存在或已删除")
+		return
+	}
+	jsonOut(w, 200, map[string]bool{"ok": true})
+}
